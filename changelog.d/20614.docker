@@ -1,0 +1,1 @@
+Replace `gosu` with `setpriv` in the Docker image. The `gosu` binary is no longer included in the image, and Synapse now runs with `HOME` unchanged (`/root`) instead of set to `/`.
