@@ -24,6 +24,11 @@ ARG DEBIAN_VERSION=trixie
 ARG PYTHON_VERSION=3.13
 ARG POETRY_VERSION=2.4.1
 
+# The optional dependency groups ("extras") of Synapse to install, comma-separated.
+# This is every extra in `all` except `saml2`: SAML support needs the `xmlsec1`
+# binary, which pulls in libxml2 and libxslt, so it is not included in the image.
+ARG SYNAPSE_EXTRAS=matrix-synapse-ldap3,postgres,oidc,jwt,url-preview,sentry,opentracing,redis,cache-memory
+
 ###
 ### Stage 0: generate requirements.txt
 ###
@@ -54,10 +59,11 @@ ENV UV_LINK_MODE=copy
 # Otherwise, just create an empty requirements file so that the Dockerfile can
 # proceed.
 ARG POETRY_VERSION
+ARG SYNAPSE_EXTRAS
 RUN --mount=type=cache,target=/root/.cache/uv \
   if [ -z "$TEST_ONLY_IGNORE_POETRY_LOCKFILE" ]; then \
     uvx --with poetry-plugin-export==1.9.0 \
-        poetry@${POETRY_VERSION} export --extras all -o /synapse/requirements.txt ${TEST_ONLY_SKIP_DEP_HASH_VERIFICATION:+--without-hashes}; \
+        poetry@${POETRY_VERSION} export --extras "$(echo ${SYNAPSE_EXTRAS} | tr ',' ' ')" -o /synapse/requirements.txt ${TEST_ONLY_SKIP_DEP_HASH_VERIFICATION:+--without-hashes}; \
   else \
     touch /synapse/requirements.txt; \
   fi
@@ -101,6 +107,7 @@ COPY pyproject.toml README.rst build_rust.py Cargo.toml Cargo.lock /synapse/
 
 # Repeat of earlier build argument declaration, as this is a new build stage.
 ARG TEST_ONLY_IGNORE_POETRY_LOCKFILE
+ARG SYNAPSE_EXTRAS
 
 # Install the synapse package itself.
 # If we have populated requirements.txt, we don't install any dependencies
@@ -110,9 +117,9 @@ RUN \
   --mount=type=cache,target=/synapse/target,sharing=locked \
   --mount=type=cache,target=${CARGO_HOME}/registry,sharing=locked \
   if [ -z "$TEST_ONLY_IGNORE_POETRY_LOCKFILE" ]; then \
-    uv pip install --prefix="/install" --no-deps /synapse[all]; \
+    uv pip install --prefix="/install" --no-deps "/synapse[${SYNAPSE_EXTRAS}]"; \
   else \
-    uv pip install --prefix="/install" /synapse[all]; \
+    uv pip install --prefix="/install" "/synapse[${SYNAPSE_EXTRAS}]"; \
   fi
 
 ###
@@ -141,7 +148,6 @@ RUN \
       libjpeg62-turbo \
       libpq5 \
       libwebp7 \
-      xmlsec1 \
       libjemalloc2 \
     | grep '^\w' | sed 's/:.*//' | sort -u > /tmp/pkg-list && \
   for arch in arm64 amd64; do \
